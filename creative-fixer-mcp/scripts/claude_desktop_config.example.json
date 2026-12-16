@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "creative-fixer": {
+      "command": "C:\\path\\to\\creative-fixer-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "creative_mcp.server"],
+      "env": { "PYTHONPATH": "C:\\path\\to\\creative-fixer-mcp\\src" }
+    }
+  }
+}

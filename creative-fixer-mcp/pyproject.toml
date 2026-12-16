@@ -1,0 +1,25 @@
+[project]
+name = "creative-fixer-mcp"
+version = "0.1.0"
+description = "MCP server for diagnosing and safely fixing Premiere Pro / Cubase problems on Windows"
+requires-python = ">=3.10"
+dependencies = [
+  "mcp>=1.2.0,<2",
+  "psutil>=5.9",
+  "mss>=9.0",
+  "pillow>=10.0",
+  "pywinauto>=0.6.8; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+creative-fixer-mcp = "creative_mcp.server:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

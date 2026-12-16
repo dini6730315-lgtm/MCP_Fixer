@@ -1,0 +1,8 @@
+{
+  "apps": {
+    "cubase": {
+      "exe_globs": ["C:/Program Files/Steinberg/Cubase 14/Cubase14.exe"],
+      "prefs_globs": ["%APPDATA%/Steinberg/Cubase 14_64/"]
+    }
+  }
+}

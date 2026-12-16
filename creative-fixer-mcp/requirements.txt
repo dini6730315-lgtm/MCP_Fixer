@@ -1,0 +1,5 @@
+mcp>=1.2.0,<2
+psutil>=5.9
+mss>=9.0
+pillow>=10.0
+pywinauto>=0.6.8; sys_platform == "win32"

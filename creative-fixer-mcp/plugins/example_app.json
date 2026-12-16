@@ -1,0 +1,13 @@
+{
+  "display": "My Example App",
+  "process_names": ["myapp.exe"],
+  "window_title_re": ".*My Example App.*",
+  "exe_globs": ["C:/Program Files/MyVendor/MyApp/myapp.exe"],
+  "log_globs": ["%APPDATA%/MyVendor/MyApp/logs/*.log"],
+  "crash_globs": ["%LOCALAPPDATA%/CrashDumps/myapp*.dmp"],
+  "cache_dirs": ["%LOCALAPPDATA%/MyVendor/MyApp/Cache"],
+  "prefs_globs": ["%APPDATA%/MyVendor/MyApp/Settings"],
+  "autosave_globs": [],
+  "project_extensions": [".myproj"],
+  "error_hints": [["license", "License problem: sign in again or reactivate."]]
+}

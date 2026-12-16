@@ -1,0 +1,2 @@
+[console_scripts]
+creative-fixer-mcp = creative_mcp.server:main
