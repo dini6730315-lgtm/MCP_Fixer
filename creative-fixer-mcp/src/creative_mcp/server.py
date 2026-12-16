@@ -12,7 +12,7 @@ from mcp.server.fastmcp import FastMCP
 
 from . import config, plugins
 from .control import ui
-from .diagnostics import logs, processes, report, screenshot, system
+from .diagnostics import crash, logs, processes, report, screenshot, system
 from .fixes import actions
 
 mcp = FastMCP(
@@ -45,6 +45,7 @@ GENERIC = [list_apps,
            system.system_snapshot, system.list_asio_drivers, system.list_audio_devices,
            system.windows_event_errors, logs.read_app_logs, logs.find_crash_reports,
            logs.list_autosaves, screenshot.take_screenshot,
+           crash.analyze_crash_dump, crash.crash_summary,
            # layer 2
            actions.backup_project, actions.list_backups, actions.restore_backup,
            actions.kill_app, actions.start_app, actions.restart_app,

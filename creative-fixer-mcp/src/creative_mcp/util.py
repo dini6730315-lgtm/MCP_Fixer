@@ -10,10 +10,14 @@ def run_ps(script: str, timeout: float | None = None) -> dict:
     """Run a PowerShell snippet. NEVER interpolate untrusted text into `script`.
     `timeout` defaults to config.POWERSHELL_TIMEOUT; on timeout PowerShell is killed."""
     timeout = timeout or config.POWERSHELL_TIMEOUT
+    # PowerShell writes in the system code page (e.g. cp1255 on Hebrew Windows), which cannot hold
+    # every character found in event logs and device names. Make it write UTF-8, read it as UTF-8,
+    # and never let one odd byte crash the tool (errors="replace").
+    utf8 = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
     try:
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-            capture_output=True, text=True, timeout=timeout,
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", utf8 + script],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
         )
         return {"returncode": r.returncode, "stdout": r.stdout.strip(), "stderr": r.stderr.strip()}
     except FileNotFoundError:

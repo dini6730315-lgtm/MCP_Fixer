@@ -1,5 +1,7 @@
 """Layer 1: one-shot diagnosis that aggregates everything and proposes next steps."""
-from . import logs, processes, system
+import sys
+
+from . import crash, logs, processes, system
 from ..config import get_app
 from ..schemas import AppKey
 from ..util import cap_text
@@ -34,6 +36,12 @@ def diagnose(app: AppKey) -> dict:
         findings.append("App is NOT RESPONDING -> consider restart_app (see autosaves first).")
     if crashes["crashes"]:
         findings.append(f"{len(crashes['crashes'])} crash dump(s) in the last 14 days.")
+    try:  # which module keeps crashing the app (dumps + Windows event log)
+        summary = crash.crash_summary(app, days=14)
+        if summary.get("crashes"):
+            findings.append("Crash analysis: " + summary["verdict"])
+    except Exception as e:  # noqa: BLE001 - diagnose must still answer if this part fails
+        print(f"[creative-fixer] crash analysis failed: {e}", file=sys.stderr)
     content = (log.get("content") or "").lower()
     for key, hint in GENERIC_HINTS + [tuple(h) for h in get_app(app)['error_hints']]:
         if key in content:
@@ -45,5 +53,6 @@ def diagnose(app: AppKey) -> dict:
         "latest_log": {k: log.get(k) for k in ("file", "found")},
         "log_tail": log_tail, "log_tail_truncated": log_cut or bool(log.get("truncated")),
         "crashes": crashes, "findings": findings or ["No obvious problem found; try take_screenshot."],
-        "next_tools": ["windows_event_errors", "read_app_logs", "list_autosaves", "take_screenshot"],
+        "next_tools": ["crash_summary", "analyze_crash_dump", "windows_event_errors", "read_app_logs",
+                       "list_autosaves", "take_screenshot"],
     }
