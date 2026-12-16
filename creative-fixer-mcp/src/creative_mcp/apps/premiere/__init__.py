@@ -1,3 +1,5 @@
+from .effects import (premiere_add_effect, premiere_list_clips, premiere_list_effects,
+                      premiere_set_effect_parameter)
 from .tools import (premiere_bridge_status, premiere_list_offline_media, premiere_list_sequences,
                     premiere_project_info, premiere_run_script, premiere_save_project)
 
@@ -36,4 +38,7 @@ APP = {
 }
 
 TOOLS = [premiere_bridge_status, premiere_project_info, premiere_list_sequences,
-         premiere_list_offline_media, premiere_save_project, premiere_run_script]
+         premiere_list_offline_media, premiere_save_project, premiere_run_script,
+         # effects
+         premiere_list_effects, premiere_list_clips, premiere_add_effect,
+         premiere_set_effect_parameter]

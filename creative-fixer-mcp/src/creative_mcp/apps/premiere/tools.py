@@ -27,6 +27,7 @@ from ...schemas import ConfirmToken
 
 MAX_SCRIPT_CHARS = 20_000  # the panel also refuses job files above 200 KB
 STALE_RESULT_SECONDS = 600  # results nobody collected (after a timeout) are deleted after this
+EVALSCRIPT_SYNTAX_ERROR = "EvalScript error."  # what CEP returns when a script does not parse
 
 
 def bridge_key() -> bytes:
@@ -58,6 +59,13 @@ def _cleanup_stale_results() -> None:
             pass
 
 
+def wrap_script(code: str) -> str:
+    """The exact text Premiere runs: the code inside a function (so it can `return`) and a
+    try/catch (so a runtime error comes back as 'ERROR: ...' instead of nothing).
+    The code goes on its own lines: a final `// comment` must not swallow the closing `}`."""
+    return f"(function(){{try{{\n{code}\n}}catch(e){{return 'ERROR: '+e;}}}})()"
+
+
 def _run(code: str, timeout: float | None = None) -> dict:
     """Send one signed job to the Premiere panel and wait for its result.
     `timeout` defaults to config.BRIDGE_TIMEOUT. On timeout the job is withdrawn (if Premiere
@@ -66,7 +74,7 @@ def _run(code: str, timeout: float | None = None) -> dict:
     config.BRIDGE_DIR.mkdir(parents=True, exist_ok=True)
     _cleanup_stale_results()
     job = uuid.uuid4().hex[:10]
-    wrapped = f"(function(){{try{{{code}}}catch(e){{return 'ERROR: '+e;}}}})()"
+    wrapped = wrap_script(code)
     tmp = config.BRIDGE_DIR / f"job_{job}.jsx.tmp"  # the panel ignores *.tmp
     tmp.write_bytes(sign_job(wrapped))
     os.replace(tmp, config.BRIDGE_DIR / f"job_{job}.jsx")  # atomic: panel sees all or nothing
@@ -80,6 +88,10 @@ def _run(code: str, timeout: float | None = None) -> dict:
                 time.sleep(0.1)
                 continue
             res.unlink(missing_ok=True)
+            if text.strip() == EVALSCRIPT_SYNTAX_ERROR:  # the script did not even parse
+                return {"status": "script_error", "result": text,
+                        "message": "Premiere could not parse the script (syntax error). "
+                                   "ExtendScript is old JavaScript (ES3): no let/const/arrow functions."}
             ok = not text.startswith("ERROR:")
             return {"status": "ok" if ok else "script_error", "result": text}
         time.sleep(0.2)
@@ -128,6 +140,16 @@ def premiere_list_offline_media() -> dict:
         timeout=config.BRIDGE_LONG_TIMEOUT)
 
 
+def backup_open_project(label: str) -> str | None:
+    """Copy the open project's file into the backup area. Returns the backup path, or None
+    (no project open, unsaved project, or Premiere not answering)."""
+    info = premiere_project_info()
+    for line in info.get("result", "").splitlines():
+        if line.startswith("path=") and Path(line[5:]).is_file():
+            return str(safety.backup_path(Path(line[5:]), label))
+    return None
+
+
 def premiere_save_project(confirm_token: ConfirmToken = None) -> dict:
     """Save the open project. A backup copy of the file on disk is made first."""
     info = premiere_project_info()
@@ -158,10 +180,7 @@ def premiere_run_script(
     ok, resp = safety.require_confirmation("premiere_run_script", plan, confirm_token)
     if not ok:
         return resp
-    info = premiere_project_info()
-    for line in info.get("result", "").splitlines():
-        if line.startswith("path=") and Path(line[5:]).is_file():
-            safety.backup_path(Path(line[5:]), "pre-script")
+    backup_open_project("pre-script")
     safety.audit("premiere_run_script", script=extendscript)
     wait = max(5, min(int(timeout_seconds), 600)) if timeout_seconds else config.BRIDGE_LONG_TIMEOUT
     return _run(extendscript, timeout=wait)
