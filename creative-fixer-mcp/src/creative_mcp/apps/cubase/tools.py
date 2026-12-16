@@ -2,13 +2,17 @@
 Keep this layer small; prefer Layer 1/2 for fixing Cubase problems."""
 import os
 from pathlib import Path
+from typing import Annotated
+
+from pydantic import Field
 
 from ... import config, safety
 from ...config import get_app
+from ...schemas import ConfirmToken, FilePath
 from ...util import expand_globs, human
 
 
-def cubase_find_project_backups(project_path: str) -> dict:
+def cubase_find_project_backups(project_path: FilePath) -> dict:
     """Locate .bak files and 'Auto Save' folders next to a Cubase project."""
     p = Path(project_path)
     if p.suffix.lower() != ".cpr" or not p.is_file():
@@ -22,7 +26,7 @@ def cubase_find_project_backups(project_path: str) -> dict:
     return {"status": "ok", "candidates": out}
 
 
-def cubase_open_project(project_path: str, confirm_token: str | None = None) -> dict:
+def cubase_open_project(project_path: FilePath, confirm_token: ConfirmToken = None) -> dict:
     """Open a .cpr with the associated Cubase (after backing it up)."""
     p = Path(project_path)
     if p.suffix.lower() != ".cpr" or not p.is_file():
@@ -35,13 +39,15 @@ def cubase_open_project(project_path: str, confirm_token: str | None = None) -> 
     return {"status": "ok", "opened": str(p)}
 
 
-def cubase_shortcut(keys: str, confirm_token: str | None = None) -> dict:
+def cubase_shortcut(keys: Annotated[str, Field(min_length=1, max_length=200)],
+                    confirm_token: ConfirmToken = None) -> dict:
     """Send a shortcut to the Cubase window (pywinauto syntax, e.g. '^s' = Ctrl+S)."""
     from ...control import ui
     return ui.send_keys("cubase", keys, confirm_token)
 
 
-def dismiss_cubase_dialog(button_text: str, confirm_token: str | None = None) -> dict:
+def dismiss_cubase_dialog(button_text: Annotated[str, Field(min_length=1, max_length=200)],
+                          confirm_token: ConfirmToken = None) -> dict:
     """Click a button (e.g. 'OK', 'Cancel') in a Cubase dialog."""
     from ...control import ui
     return ui.click_button("cubase", button_text, confirm_token)

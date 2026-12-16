@@ -16,12 +16,17 @@ import os
 import secrets
 import time
 import uuid
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import Field
 
 from ... import config, safety
-from pathlib import Path
+from ...schemas import ConfirmToken
 
 
 MAX_SCRIPT_CHARS = 20_000  # the panel also refuses job files above 200 KB
+STALE_RESULT_SECONDS = 600  # results nobody collected (after a timeout) are deleted after this
 
 
 def bridge_key() -> bytes:
@@ -41,8 +46,25 @@ def sign_job(body: str) -> bytes:
     return f"//cf-sig:{sig}\n".encode("ascii") + data
 
 
-def _run(code: str, timeout: float = 20.0) -> dict:
+def _cleanup_stale_results() -> None:
+    """Delete result files nobody will read: when `_run` gives up (timeout) while Premiere is
+    still running the job, its result arrives later and would otherwise stay forever."""
+    cutoff = time.time() - STALE_RESULT_SECONDS
+    for f in config.BRIDGE_DIR.glob("result_*.txt"):
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+        except OSError:
+            pass
+
+
+def _run(code: str, timeout: float | None = None) -> dict:
+    """Send one signed job to the Premiere panel and wait for its result.
+    `timeout` defaults to config.BRIDGE_TIMEOUT. On timeout the job is withdrawn (if Premiere
+    has not taken it yet) and a clear status=timeout answer is returned."""
+    timeout = timeout or config.BRIDGE_TIMEOUT
     config.BRIDGE_DIR.mkdir(parents=True, exist_ok=True)
+    _cleanup_stale_results()
     job = uuid.uuid4().hex[:10]
     wrapped = f"(function(){{try{{{code}}}catch(e){{return 'ERROR: '+e;}}}})()"
     tmp = config.BRIDGE_DIR / f"job_{job}.jsx.tmp"  # the panel ignores *.tmp
@@ -61,15 +83,26 @@ def _run(code: str, timeout: float = 20.0) -> dict:
             ok = not text.startswith("ERROR:")
             return {"status": "ok" if ok else "script_error", "result": text}
         time.sleep(0.2)
-    (config.BRIDGE_DIR / f"job_{job}.jsx").unlink(missing_ok=True)
-    return {"status": "timeout",
-            "message": "No answer from Premiere. Is the 'Creative Fixer Bridge' panel open "
-                       "(Window > Extensions)? A frozen Premiere also cannot answer."}
+    # Withdraw the job. If the file is already gone, the panel took it (it deletes the file
+    # when it takes a job). One unlink call decides both, so there is no check-then-act race.
+    try:
+        (config.BRIDGE_DIR / f"job_{job}.jsx").unlink()
+        started = False
+    except FileNotFoundError:
+        started = True
+    return {"status": "timeout", "timeout_seconds": timeout,
+            "job_started_in_premiere": started,
+            "message": ("The panel took the job but no result came within the time limit. "
+                        "Premiere may still be running it (or the panel rejected it: see the "
+                        "panel's status line). Check before running it again.") if started else
+                       ("No answer from Premiere. Is the 'Creative Fixer Bridge' panel open "
+                        "(Window > Extensions)? A frozen Premiere also cannot answer. "
+                        "The job was withdrawn and will not run.")}
 
 
 def premiere_bridge_status() -> dict:
     """Check that the Premiere panel is installed and answering."""
-    return _run("return 'pong ' + app.version;", timeout=6)
+    return _run("return 'pong ' + app.version;", timeout=min(6, config.BRIDGE_TIMEOUT))
 
 
 def premiere_project_info() -> dict:
@@ -91,10 +124,11 @@ def premiere_list_offline_media() -> dict:
     return _run(
         "var out=[];function walk(it){for(var i=0;i<it.children.numItems;i++){var c=it.children[i];"
         "if(c.type==2){walk(c);}else{try{if(c.isOffline&&c.isOffline()){out.push(c.name);}}catch(e){}}}}"
-        "walk(app.project.rootItem);return out.length+' offline\\n'+out.join('\\n');", timeout=40)
+        "walk(app.project.rootItem);return out.length+' offline\\n'+out.join('\\n');",
+        timeout=config.BRIDGE_LONG_TIMEOUT)
 
 
-def premiere_save_project(confirm_token: str | None = None) -> dict:
+def premiere_save_project(confirm_token: ConfirmToken = None) -> dict:
     """Save the open project. A backup copy of the file on disk is made first."""
     info = premiere_project_info()
     path = ""
@@ -110,9 +144,13 @@ def premiere_save_project(confirm_token: str | None = None) -> dict:
     return _run("app.project.save(); return 'saved';")
 
 
-def premiere_run_script(extendscript: str, confirm_token: str | None = None) -> dict:
+def premiere_run_script(
+        extendscript: Annotated[str, Field(min_length=1, max_length=MAX_SCRIPT_CHARS)],
+        confirm_token: ConfirmToken = None,
+        timeout_seconds: Annotated[int, Field(ge=5, le=600, description="How long to wait for "
+                                    "Premiere (5-600 s). Empty = server default.")] | None = None) -> dict:
     """Run arbitrary ExtendScript in Premiere (must `return` a string). Needs confirmation;
-    the project file is backed up first."""
+    the project file is backed up first. Returns status ok / script_error / timeout."""
     if len(extendscript) > MAX_SCRIPT_CHARS:
         return {"status": "error",
                 "message": f"Script too long ({len(extendscript)} chars, max {MAX_SCRIPT_CHARS})."}
@@ -125,4 +163,5 @@ def premiere_run_script(extendscript: str, confirm_token: str | None = None) -> 
         if line.startswith("path=") and Path(line[5:]).is_file():
             safety.backup_path(Path(line[5:]), "pre-script")
     safety.audit("premiere_run_script", script=extendscript)
-    return _run(extendscript, timeout=60)
+    wait = max(5, min(int(timeout_seconds), 600)) if timeout_seconds else config.BRIDGE_LONG_TIMEOUT
+    return _run(extendscript, timeout=wait)

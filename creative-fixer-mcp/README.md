@@ -59,6 +59,23 @@ powershell -ExecutionPolicy Bypass -File scripts\install_premiere_panel.ps1
 להוספת תוכנה חדשה מספיק קובץ JSON אחד ב-`%USERPROFILE%\creative-mcp-data\plugins\`, בלי לגעת בקוד. אם צריך כלים מיוחדים, מוסיפים קובץ Python.
 הכול מוסבר ב-`docs/ADDING_AN_APP.md`, ויש דוגמאות ב-`plugins/`. תוסף שנכשל נדלג עליו, ושאר השרת ימשיך לעבוד.
 
+## פסקי זמן (Timeouts)
+שום פעולה לא מחכה לנצח. כשנגמר הזמן הכלי מחזיר `status: timeout` עם הסבר. אפשר לשנות כל ערך במשתנה סביבה (בשניות):
+
+| משתנה | ברירת מחדל | למה |
+|---|---|---|
+| `CREATIVE_MCP_BRIDGE_TIMEOUT` | 20 | שאילתות רגילות ל-Premiere |
+| `CREATIVE_MCP_BRIDGE_LONG_TIMEOUT` | 60 | סקריפטים ופרויקטים גדולים (`premiere_run_script` מקבל גם `timeout_seconds`) |
+| `CREATIVE_MCP_POWERSHELL_TIMEOUT` | 30 | פקודות PowerShell ו-tasklist |
+| `CREATIVE_MCP_PROCESS_EXIT_TIMEOUT` | 10 | המתנה לסגירת תוכנה לפני סגירה בכוח |
+| `CREATIVE_MCP_DIALOG_TIMEOUT` | 120 | חלון האישור. אם אין תשובה בזמן הזה, זה נחשב "לא" |
+
+## הגבלת גודל פלט
+פלט ארוך (לוגים, רשימות) מוגבל בגודל. כשמשהו נחתך, התשובה כוללת `truncated: true`, וכך המודל יודע שלא ראה הכול ויכול לצמצם את הבקשה (למשל עם `grep`).
+
+## אימות קלט
+הגבולות של כל פרמטר מוגדרים ב-`schemas.py` (Pydantic). הם מופיעים בסכמה של הכלי, וקלט לא תקין (למשל `lines=-5`) נדחה לפני שהכלי רץ.
+
 ## התאמת נתיבים
 העתיקי את `scripts/config.example.json` אל `%USERPROFILE%\creative-mcp-data\config.json` ועדכני גרסאות ונתיבים.
 

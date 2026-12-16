@@ -4,7 +4,9 @@ import fnmatch
 import io
 import subprocess
 
+from .. import config
 from ..config import get_app
+from ..schemas import AppKey
 from ..util import human
 
 
@@ -29,7 +31,7 @@ def is_running(app: str) -> bool:
     return any(True for _ in _matching(app))
 
 
-def list_app_processes(app: str) -> dict:
+def list_app_processes(app: AppKey) -> dict:
     """List running processes of a registered app (key from list_apps) with memory use."""
     procs = []
     for p in _matching(app):
@@ -43,9 +45,11 @@ def find_unresponsive() -> dict:
     try:
         r = subprocess.run(
             ["tasklist", "/FI", "STATUS eq NOT RESPONDING", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=15)
+            capture_output=True, text=True, timeout=config.POWERSHELL_TIMEOUT)
     except FileNotFoundError:
         return {"error": "tasklist not available (Windows only)"}
+    except subprocess.TimeoutExpired:
+        return {"error": f"timeout: tasklist did not finish within {config.POWERSHELL_TIMEOUT:g} seconds"}
     rows = [row for row in csv.reader(io.StringIO(r.stdout)) if len(row) >= 2]
     frozen = [{"name": row[0], "pid": int(row[1])} for row in rows if row[1].isdigit()]
     return {"unresponsive": frozen, "count": len(frozen)}

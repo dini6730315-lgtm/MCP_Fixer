@@ -1,6 +1,10 @@
 """Layer 1: one-shot diagnosis that aggregates everything and proposes next steps."""
 from . import logs, processes, system
 from ..config import get_app
+from ..schemas import AppKey
+from ..util import cap_text
+
+MAX_LOG_TAIL_CHARS = 3000
 
 GENERIC_HINTS = [
     ("out of memory", "Memory exhausted: close other apps, lower preview resolution, then restart the app."),
@@ -8,8 +12,10 @@ GENERIC_HINTS = [
 ]
 
 
-def diagnose(app: str) -> dict:
-    """Full read-only health report for any registered app (see list_apps) with suggested fixes."""
+def diagnose(app: AppKey) -> dict:
+    """Full read-only health report for any registered app (see list_apps) with suggested fixes.
+    `log_tail_truncated: true` means only the end of the log is included: use read_app_logs
+    (with `grep`) to see more."""
     get_app(app)
     snap = system.system_snapshot()
     proc = processes.list_app_processes(app)
@@ -33,10 +39,11 @@ def diagnose(app: str) -> dict:
         if key in content:
             findings.append(hint)
 
+    log_tail, log_cut = cap_text(log.get("content") or "", MAX_LOG_TAIL_CHARS)
     return {
         "app": app, "system": snap, "process": proc, "unresponsive": frozen,
         "latest_log": {k: log.get(k) for k in ("file", "found")},
-        "log_tail": (log.get("content") or "")[-3000:],
+        "log_tail": log_tail, "log_tail_truncated": log_cut or bool(log.get("truncated")),
         "crashes": crashes, "findings": findings or ["No obvious problem found; try take_screenshot."],
         "next_tools": ["windows_event_errors", "read_app_logs", "list_autosaves", "take_screenshot"],
     }

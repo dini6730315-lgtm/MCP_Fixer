@@ -1,7 +1,9 @@
 """Layer 1: system snapshot, audio drivers, event log (read-only)."""
 import shutil
 
+from .. import config
 from ..config import get_app
+from ..schemas import AppKey, Hours
 from ..util import human, run_ps
 
 
@@ -26,7 +28,7 @@ def system_snapshot() -> dict:
     if shutil.which("nvidia-smi"):
         snap["gpu"] = run_ps(
             "nvidia-smi --query-gpu=name,driver_version,memory.used,memory.total,temperature.gpu "
-            "--format=csv,noheader", timeout=10)["stdout"]
+            "--format=csv,noheader", timeout=min(10, config.POWERSHELL_TIMEOUT))["stdout"]
     return snap
 
 
@@ -60,8 +62,9 @@ def list_audio_devices() -> dict:
     return {"devices_json": r["stdout"], "error": r["stderr"] or None}
 
 
-def windows_event_errors(app: str, hours: int = 24) -> dict:
-    """Application-log errors mentioning the app's executable in the last N hours."""
+def windows_event_errors(app: AppKey, hours: Hours = 24) -> dict:
+    """Application-log errors mentioning the app's executable in the last N hours
+    (at most 15 events, each message cut to 400 characters)."""
     hours = max(1, min(int(hours), 24 * 14))
     # Name comes from our own config, never from user input -> no injection.
     needle = get_app(app)["process_names"][0].replace("*", "").replace(".exe", "").replace("'", "")
@@ -73,5 +76,6 @@ def windows_event_errors(app: str, hours: int = 24) -> dict:
         "@{n='Message';e={$_.Message.Substring(0,[Math]::Min(400,$_.Message.Length))}} "
         "| ConvertTo-Json -Compress"
     )
-    r = run_ps(script, timeout=60)
-    return {"app": app, "hours": hours, "events_json": r["stdout"], "error": r["stderr"] or None}
+    r = run_ps(script, timeout=2 * config.POWERSHELL_TIMEOUT)  # the event log can be slow
+    return {"app": app, "hours": hours, "events_json": r["stdout"], "error": r["stderr"] or None,
+            "limits": "at most 15 newest events; each message cut to 400 characters"}

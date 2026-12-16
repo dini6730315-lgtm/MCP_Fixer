@@ -6,11 +6,15 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from typing import Annotated
+
+from pydantic import Field
 
 from .. import config, safety
 from ..config import get_app
 from ..diagnostics import processes
-from ..util import dir_size, expand_globs, human
+from ..schemas import AppKey, ConfirmToken, FilePath, OptionalAppKey, OptionalFilePath
+from ..util import cap_list, dir_size, expand_globs, human
 
 
 # ---------- backups ----------
@@ -23,7 +27,7 @@ def _check_project(project_path: str, app: str | None = None) -> str | None:
     return None
 
 
-def backup_project(project_path: str, app: str = "") -> dict:
+def backup_project(project_path: FilePath, app: OptionalAppKey = "") -> dict:
     """Copy a project file (.prproj/.cpr or any registered app's project type) into the backup
     area. Safe, non-destructive. Pass `app` to restrict the check to that app's extensions."""
     p = Path(project_path)
@@ -35,17 +39,19 @@ def backup_project(project_path: str, app: str = "") -> dict:
 
 
 def list_backups() -> dict:
-    """List everything in the backup area (newest first)."""
+    """List the backup area, newest first (at most 50; `truncated` says if there are more)."""
     config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     out = []
     for d in sorted(config.BACKUP_DIR.iterdir(), reverse=True):
         m = d / "manifest.json"
         info = json.loads(m.read_text(encoding="utf-8")) if m.exists() else {}
         out.append({"name": d.name, "original": info.get("original"), "label": info.get("label")})
-    return {"backups": out[:50]}
+    shown, truncated = cap_list(out, 50)
+    return {"backups": shown, "total": len(out), "truncated": truncated}
 
 
-def restore_backup(backup_name: str, confirm_token: str | None = None) -> dict:
+def restore_backup(backup_name: Annotated[str, Field(min_length=1, max_length=200)],
+                   confirm_token: ConfirmToken = None) -> dict:
     """Restore a backup to its original location. Existing target is set aside, not deleted."""
     src_dir = (config.BACKUP_DIR / backup_name).resolve()
     safety.assert_within(src_dir, [config.BACKUP_DIR])
@@ -72,7 +78,7 @@ def restore_backup(backup_name: str, confirm_token: str | None = None) -> dict:
 
 
 # ---------- process control ----------
-def kill_app(app: str, confirm_token: str | None = None) -> dict:
+def kill_app(app: AppKey, confirm_token: ConfirmToken = None) -> dict:
     """Close the app (graceful first, then force). UNSAVED WORK IS LOST."""
     procs = list(processes._matching(app))
     if not procs:
@@ -88,7 +94,7 @@ def kill_app(app: str, confirm_token: str | None = None) -> dict:
             p.terminate()
         except psutil.Error:
             pass
-    _, alive = psutil.wait_procs(procs, timeout=10)
+    _, alive = psutil.wait_procs(procs, timeout=config.PROCESS_EXIT_TIMEOUT)
     for p in alive:
         try:
             p.kill()
@@ -118,7 +124,7 @@ def _launch_args(app: str, project_path: str = "") -> tuple[list[str] | None, st
     return args, None
 
 
-def start_app(app: str, project_path: str = "") -> dict:
+def start_app(app: AppKey, project_path: OptionalFilePath = "") -> dict:
     """Launch the app (newest installed version), optionally opening a project file."""
     args, err = _launch_args(app, project_path)
     if err:
@@ -128,7 +134,8 @@ def start_app(app: str, project_path: str = "") -> dict:
     return {"status": "ok", "launched": args}
 
 
-def restart_app(app: str, project_path: str = "", confirm_token: str | None = None) -> dict:
+def restart_app(app: AppKey, project_path: OptionalFilePath = "",
+                confirm_token: ConfirmToken = None) -> dict:
     """Kill + relaunch. UNSAVED WORK IS LOST. Backs up the project file first if one is given."""
     # Validate everything needed to relaunch BEFORE anything is killed.
     args, err = _launch_args(app, project_path)
@@ -148,7 +155,7 @@ def restart_app(app: str, project_path: str = "", confirm_token: str | None = No
             p.terminate()
         except psutil.Error:
             pass
-    _, alive = psutil.wait_procs(procs, timeout=10)
+    _, alive = psutil.wait_procs(procs, timeout=config.PROCESS_EXIT_TIMEOUT)
     for p in alive:
         try:
             p.kill()
@@ -160,7 +167,7 @@ def restart_app(app: str, project_path: str = "", confirm_token: str | None = No
 
 
 # ---------- cache & preferences ----------
-def clear_cache(app: str, confirm_token: str | None = None) -> dict:
+def clear_cache(app: AppKey, confirm_token: ConfirmToken = None) -> dict:
     """Empty the app's regenerable caches (media cache, peak files). App must be closed."""
     cfg = get_app(app)
     dirs = [d for d in expand_globs(cfg["cache_dirs"]) if d.is_dir()]
@@ -198,7 +205,7 @@ def clear_cache(app: str, confirm_token: str | None = None) -> dict:
     return {"status": "ok", "freed": human(freed), "items_not_deleted": failed}
 
 
-def reset_preferences(app: str, confirm_token: str | None = None) -> dict:
+def reset_preferences(app: AppKey, confirm_token: ConfirmToken = None) -> dict:
     """Move the app's preference folder to the backup area (restorable). App must be closed."""
     cfg = get_app(app)
     dirs = [d for d in expand_globs(cfg["prefs_globs"]) if d.is_dir()]

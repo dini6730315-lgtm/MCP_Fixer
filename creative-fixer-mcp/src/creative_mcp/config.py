@@ -25,6 +25,28 @@ CONFIRM_MODE = os.environ.get("CREATIVE_MCP_CONFIRM",
                               "dialog" if sys.platform == "win32" else "token").strip().lower()
 PROJECT_EXTENSIONS = {".prproj", ".cpr", ".npr"}  # extend freely, or per-app via "project_extensions"
 
+
+def _env_seconds(name: str, default: float, low: float = 1, high: float = 3600) -> float:
+    """A timeout from an environment variable, kept within [low, high]. Bad values -> default."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(low, min(float(raw), high))
+    except ValueError:
+        print(f"[creative-fixer] IGNORED {name}={raw!r}: not a number, using {default}", file=sys.stderr)
+        return default
+
+
+# ---------- timeouts (seconds); override with environment variables ----------
+# Nothing may wait forever: every wait below ends with a clear "timeout" answer to the model.
+BRIDGE_TIMEOUT = _env_seconds("CREATIVE_MCP_BRIDGE_TIMEOUT", 20)              # normal Premiere queries
+BRIDGE_LONG_TIMEOUT = _env_seconds("CREATIVE_MCP_BRIDGE_LONG_TIMEOUT", 60)    # scripts, big projects
+POWERSHELL_TIMEOUT = _env_seconds("CREATIVE_MCP_POWERSHELL_TIMEOUT", 30)
+PROCESS_EXIT_TIMEOUT = _env_seconds("CREATIVE_MCP_PROCESS_EXIT_TIMEOUT", 10)  # before a force-kill
+# An unanswered approval dialog counts as "No" after this time, so the server is never stuck.
+DIALOG_TIMEOUT = _env_seconds("CREATIVE_MCP_DIALOG_TIMEOUT", 120, low=10, high=600)
+
 APPS: dict[str, dict] = {}
 
 REQUIRED_FIELDS = ("display", "process_names")

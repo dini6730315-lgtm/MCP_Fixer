@@ -9,10 +9,14 @@ Safety rules:
   * Everything that clicks or types needs confirmation.
 """
 import re
+from typing import Annotated
+
+from pydantic import Field
 
 from .. import safety
 from ..config import get_app
 from ..diagnostics.processes import name_matches
+from ..schemas import AppKey, ConfirmToken, MaxItems
 
 
 def _desktop():
@@ -97,12 +101,12 @@ def _err(msg: str, **extra) -> dict:
     return {"status": "error", "message": msg, **extra}
 
 
-def list_windows(app: str) -> dict:
+def list_windows(app: AppKey) -> dict:
     """List the visible windows of a registered app (key from list_apps), incl. its dialogs."""
     return {"app": app, "windows": [_describe(w) for w in app_windows(app)]}
 
 
-def list_controls(app: str, max_items: int = 60) -> dict:
+def list_controls(app: AppKey, max_items: MaxItems = 60) -> dict:
     """List buttons/checkboxes/edits in the app's windows (incl. its dialogs), so you know
     what can be clicked."""
     wins = app_windows(app)
@@ -127,7 +131,7 @@ def list_controls(app: str, max_items: int = 60) -> dict:
             continue
         if len(items) >= max_items:
             break
-    return {"app": app, "controls": items}
+    return {"app": app, "controls": items, "truncated": len(items) >= max_items}
 
 
 def _find_button(app: str, button_text: str):
@@ -142,7 +146,8 @@ def _find_button(app: str, button_text: str):
     return None
 
 
-def click_button(app: str, button_text: str, confirm_token: str | None = None) -> dict:
+def click_button(app: AppKey, button_text: Annotated[str, Field(min_length=1, max_length=200)],
+                 confirm_token: ConfirmToken = None) -> dict:
     """Click a button by its exact visible text in a window of a registered app (incl. its
     dialogs). The approval shows the exact window that will be clicked."""
     try:
@@ -169,7 +174,8 @@ def click_button(app: str, button_text: str, confirm_token: str | None = None) -
         return _err(f"UI automation failed: {e}")
 
 
-def send_keys(app: str, keys: str, confirm_token: str | None = None) -> dict:
+def send_keys(app: AppKey, keys: Annotated[str, Field(min_length=1, max_length=200)],
+              confirm_token: ConfirmToken = None) -> dict:
     """Focus the app's main window and send keys in pywinauto syntax, e.g. '^s' = Ctrl+S,
     '{ENTER}'. Only windows of registered apps can receive keys."""
     try:

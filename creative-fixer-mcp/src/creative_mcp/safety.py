@@ -69,13 +69,20 @@ def _ask_user_dialog(action: str, details: dict) -> bool:
     """Show a local, always-on-top Yes/No dialog. True only if the human clicks Yes.
 
     Nothing is ever hidden: if the plan is too long for the dialog, the COMPLETE plan is written
-    to a file and opened in Notepad, and the dialog says so. "No" is the default button."""
+    to a file and opened in Notepad, and the dialog says so. "No" is the default button.
+
+    The dialog closes by itself after config.DIALOG_TIMEOUT seconds, which counts as "No".
+    Without this, a forgotten dialog would block the server, the client would give up on the
+    request, and a late "Yes" could still run an action the model already believes had failed."""
     try:
         import ctypes
         import subprocess
+        from ctypes import wintypes
         text = approval_text(action, details)
+        wait = int(config.DIALOG_TIMEOUT)
+        no_answer = f"(No = nothing happens. No answer within {wait} seconds = No.)"
         if len(text) <= DIALOG_MAX_CHARS:
-            msg = f"{text}\n\nAllow this action? (No = nothing happens)"
+            msg = f"{text}\n\nAllow this action? {no_answer}"
         else:
             folder = config.DATA_DIR / "approvals"
             folder.mkdir(parents=True, exist_ok=True)
@@ -87,11 +94,24 @@ def _ask_user_dialog(action: str, details: dict) -> bool:
                    f"COMPLETE plan was opened in Notepad:\n{full}\n\n"
                    "Read ALL of it there before answering. Only the beginning is shown here:\n\n"
                    f"{text[:600]}\n[... see Notepad for the rest ...]\n\n"
-                   "Allow this action? (No = nothing happens)")
+                   f"Allow this action? {no_answer}")
         MB_YESNO, MB_ICONWARNING, MB_DEFBUTTON2 = 0x4, 0x30, 0x100
         MB_SYSTEMMODAL, MB_SETFOREGROUND, MB_TOPMOST, IDYES = 0x1000, 0x10000, 0x40000, 6
+        MB_TIMEDOUT = 32000
         flags = MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SYSTEMMODAL | MB_SETFOREGROUND | MB_TOPMOST
-        return ctypes.windll.user32.MessageBoxW(None, msg, "Creative Fixer - approve action", flags) == IDYES
+        title = "Creative Fixer - approve action"
+        user32 = ctypes.windll.user32
+        # MessageBoxTimeoutW: the normal MessageBox, plus a time limit (exported by user32.dll).
+        box = getattr(user32, "MessageBoxTimeoutW", None)
+        if box is None:  # very old Windows: no time limit available
+            return user32.MessageBoxW(None, msg, title, flags) == IDYES
+        box.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                        wintypes.UINT, wintypes.WORD, wintypes.DWORD]
+        box.restype = ctypes.c_int
+        answer = box(None, msg, title, flags, 0, wait * 1000)
+        if answer == MB_TIMEDOUT:
+            audit("approval_dialog_timeout", action=action, seconds=wait)
+        return answer == IDYES
     except Exception as e:  # noqa: BLE001 - no dialog means no approval
         print(f"[creative-fixer] approval dialog failed: {e}", file=sys.stderr)
         return False
@@ -114,8 +134,10 @@ def require_confirmation(action: str, details: dict, token: str | None, info: di
             if config.CONFIRM_MODE == "dialog" and not _ask_user_dialog(action, {**details, **(info or {})}):
                 audit("declined_in_dialog", action=action, details=details)
                 return False, {"status": "declined",
-                               "message": "The user declined (or closed) the approval dialog on "
-                                          "their PC. Nothing was done. Do not retry unless asked."}
+                               "message": "The user declined, closed, or did not answer (within "
+                                          f"{int(config.DIALOG_TIMEOUT)} seconds) the approval "
+                                          "dialog on their PC. Nothing was done. Do not retry "
+                                          "unless asked."}
             audit("confirmed", action=action, details=details, mode=config.CONFIRM_MODE)
             return True, None
         return False, {"status": "error", "message": "Token does not match this action/arguments."}

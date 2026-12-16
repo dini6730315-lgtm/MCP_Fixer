@@ -9,6 +9,7 @@ import sys
 from mcp.server.fastmcp import Image
 
 from .. import safety
+from ..schemas import ConfirmToken, MaxWidth, OptionalAppKey
 
 
 def _grab(region: dict | None, max_width: int) -> Image:
@@ -30,8 +31,10 @@ def _grab(region: dict | None, max_width: int) -> Image:
     return Image(data=buf.getvalue(), format="png")
 
 
-def take_screenshot(app: str = "", full_screen: bool = False, confirm_token: str | None = None,
-                    max_width: int = 1600):
+def take_screenshot(app: OptionalAppKey = "", full_screen: bool = False,
+                    confirm_token: ConfirmToken = None, max_width: MaxWidth = 1600):
+    # No return annotation on purpose: it returns an Image OR a dict, and FastMCP would try
+    # (and fail) to build a JSON output schema from `Image | dict`, so the server would not start.
     """Screenshot of a registered app's window (pass `app`, e.g. 'premiere'), incl. an open
     dialog of that app. full_screen=True captures the whole primary screen and needs approval,
     because it can show other private windows."""

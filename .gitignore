@@ -1,0 +1,26 @@
+# Python build / cache output (regenerated automatically, never commit)
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets and machine-specific settings
+.env
+.env.*
+config.json
+*.key
+creative-mcp-data/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+.DS_Store
